@@ -5,11 +5,24 @@ class BasicService
 
   getter calls = 0
 
-  breaker :perform, failures: 2, cooldown: 1.second
-
+  @[Fusebox::Breaker(failures: 2, cooldown: 1.second)]
   def perform(value : Int32) : Int32
     @calls += 1
     value * 2
+  end
+end
+
+class BareAnnotationService
+  include Fusebox
+
+  getter calls = 0
+
+  @[Fusebox::Breaker]
+  def perform(value : Int32) : Int32
+    @calls += 1
+    raise ArgumentError.new("boom") if value < 0
+
+    value
   end
 end
 
@@ -18,8 +31,7 @@ class OpenService
 
   getter calls = 0
 
-  breaker :perform, failures: 1, cooldown: 1.second
-
+  @[Fusebox::Breaker(failures: 1, cooldown: 1.second)]
   def perform(value : Int32) : Int32
     @calls += 1
     raise ArgumentError.new("boom") if value < 0
@@ -34,7 +46,7 @@ class FallbackService
   getter calls = 0
   getter events = [] of Symbol
 
-  breaker :perform,
+  @[Fusebox::Breaker(
     failures: 1,
     cooldown: 1.second,
     fallback: :fallback,
@@ -42,8 +54,8 @@ class FallbackService
     on_half_open: :half_opened,
     on_close: :closed_event,
     on_failure: :failed,
-    on_reject: :rejected
-
+    on_reject: :rejected,
+  )]
   def perform(value : Int32) : Int32
     @calls += 1
     raise ArgumentError.new("boom") if value < 0
@@ -81,13 +93,13 @@ class RecoveryService
 
   getter events = [] of Symbol
 
-  breaker :perform,
+  @[Fusebox::Breaker(
     failures: 1,
     cooldown: 0.seconds,
     on_open: :opened_event,
     on_half_open: :half_opened,
-    on_close: :closed_event
-
+    on_close: :closed_event,
+  )]
   def perform(value : Int32) : Int32
     raise ArgumentError.new("boom") if value < 0
 
@@ -110,8 +122,7 @@ end
 class ZeroFallbackService
   include Fusebox
 
-  breaker :perform, failures: 1, cooldown: 1.second, fallback: :fallback
-
+  @[Fusebox::Breaker(failures: 1, cooldown: 1.second, fallback: :fallback)]
   def perform
     raise ArgumentError.new("boom")
   end
@@ -124,53 +135,62 @@ end
 class ForwardingService
   include Fusebox
 
-  breaker :basic, failures: 3, cooldown: 1.second
-  breaker :with_default, failures: 3, cooldown: 1.second
-  breaker :with_splat, failures: 3, cooldown: 1.second
-  breaker :with_options, failures: 3, cooldown: 1.second
-  breaker :with_named, failures: 3, cooldown: 1.second
-  breaker :with_external_name, failures: 3, cooldown: 1.second
-  breaker :with_yield, failures: 3, cooldown: 1.second
-  breaker :with_block, failures: 3, cooldown: 1.second
-  breaker :question?, failures: 3, cooldown: 1.second
-  breaker :secret, failures: 3, cooldown: 1.second
-
+  @[Fusebox::Breaker(failures: 3, cooldown: 1.second)]
   def basic(value : Int32) : Int32
     value + 1
   end
 
+  @[Fusebox::Breaker(failures: 3, cooldown: 1.second)]
   def with_default(value : Int32, prefix : String = "v") : String
     "#{prefix}#{value}"
   end
 
+  @[Fusebox::Breaker(failures: 3, cooldown: 1.second)]
   def with_splat(value : Int32, *rest : String) : String
     "#{value}:#{rest.join(",")}"
   end
 
+  @[Fusebox::Breaker(failures: 3, cooldown: 1.second)]
   def with_options(value : Int32, **options) : String
     "#{value}:#{options.size}"
   end
 
+  @[Fusebox::Breaker(failures: 3, cooldown: 1.second)]
+  def with_typed_options(value : Int32, **options : Int32) : Int32
+    value + options.values.sum
+  end
+
+  @[Fusebox::Breaker(failures: 3, cooldown: 1.second)]
   def with_named(value : Int32, *, flag : Bool = false) : String
     "#{value}:#{flag}"
   end
 
+  @[Fusebox::Breaker(failures: 3, cooldown: 1.second)]
   def with_external_name(to value : Int32) : String
     "#{value}:#{value}"
   end
 
+  @[Fusebox::Breaker(failures: 3, cooldown: 1.second)]
   def with_yield(value : Int32, &) : String
     yield value
   end
 
+  @[Fusebox::Breaker(failures: 3, cooldown: 1.second)]
   def with_block(value : Int32, &block : Int32 -> String) : String
     block.call(value)
   end
 
+  @[Fusebox::Breaker(failures: 3, cooldown: 1.second)]
+  def with_free_var(value : T) : T forall T
+    value
+  end
+
+  @[Fusebox::Breaker(failures: 3, cooldown: 1.second)]
   def question?(value : Int32) : Bool
     value > 0
   end
 
+  @[Fusebox::Breaker(failures: 3, cooldown: 1.second)]
   private def secret : String
     "secret"
   end
@@ -180,11 +200,53 @@ class ForwardingService
   end
 end
 
+class OverloadedService
+  include Fusebox
+
+  @[Fusebox::Breaker(key: "overload-int", failures: 1, cooldown: 1.second)]
+  def perform(value : Int32) : String
+    raise ArgumentError.new("int boom") if value < 0
+
+    "int:#{value}"
+  end
+
+  @[Fusebox::Breaker(key: "overload-str", failures: 2, cooldown: 1.second)]
+  def perform(value : String) : String
+    raise ArgumentError.new("str boom") if value.empty?
+
+    "str:#{value}"
+  end
+end
+
+class WithinService
+  include Fusebox
+
+  @[Fusebox::Breaker(failures: 2, within: 10.seconds, cooldown: 1.second)]
+  def perform(value : Int32) : Int32
+    raise ArgumentError.new("boom") if value < 0
+
+    value
+  end
+end
+
 class CustomKeyService
   include Fusebox
 
-  breaker :perform, key: "custom-key", failures: 1, cooldown: 1.second
+  @[Fusebox::Breaker(key: "custom-key", failures: 1, cooldown: 1.second)]
+  def perform(value : Int32) : Int32
+    raise ArgumentError.new("boom") if value < 0
 
+    value
+  end
+end
+
+class DynamicKeyService
+  include Fusebox
+
+  def initialize(@tenant_id : String)
+  end
+
+  @[Fusebox::Breaker(key: "tenant-#{@tenant_id}", failures: 1, cooldown: 1.second)]
   def perform(value : Int32) : Int32
     raise ArgumentError.new("boom") if value < 0
 
@@ -195,8 +257,7 @@ end
 class HandlerFailureService
   include Fusebox
 
-  breaker :perform, failures: 1, cooldown: 1.second, on_open: :on_open
-
+  @[Fusebox::Breaker(failures: 1, cooldown: 1.second, on_open: :on_open)]
   def perform(value : Int32) : Int32
     raise ArgumentError.new("work failure") if value < 0
 
@@ -214,8 +275,7 @@ class ConcurrentService
   property gate : Channel(Nil)?
   property entered : Channel(Nil)?
 
-  breaker :perform, failures: 1, cooldown: 0.seconds
-
+  @[Fusebox::Breaker(failures: 1, cooldown: 0.seconds)]
   def perform(value : Int32) : Symbol
     raise ArgumentError.new("trip") if value < 0
 
@@ -225,7 +285,7 @@ class ConcurrentService
   end
 end
 
-describe "breaker macro" do
+describe "@[Fusebox::Breaker]" do
   describe "#perform" do
     context "when the circuit is closed" do
       it "returns the wrapped method result" do
@@ -248,6 +308,22 @@ describe "breaker macro" do
         service.perform(2)
 
         Fusebox.state("BasicService#perform").should eq(Fusebox::State::Closed)
+      end
+    end
+
+    context "when using bare @[Fusebox::Breaker]" do
+      it "uses the default configuration (failures: 5)" do
+        service = BareAnnotationService.new
+
+        4.times do
+          expect_raises(ArgumentError) { service.perform(-1) }
+        end
+
+        Fusebox.state("BareAnnotationService#perform").should eq(Fusebox::State::Closed)
+
+        expect_raises(ArgumentError) { service.perform(-1) }
+
+        Fusebox.state("BareAnnotationService#perform").should eq(Fusebox::State::Open)
       end
     end
 
@@ -375,6 +451,10 @@ describe "breaker macro" do
       ForwardingService.new.with_options(1, a: 1, b: 2).should eq("1:2")
     end
 
+    it "forwards typed double splat arguments" do
+      ForwardingService.new.with_typed_options(1, a: 2, b: 3).should eq(6)
+    end
+
     it "forwards named-only arguments" do
       ForwardingService.new.with_named(1, flag: true).should eq("1:true")
     end
@@ -391,6 +471,10 @@ describe "breaker macro" do
       ForwardingService.new.with_block(3) { |value| "<#{value}>" }.should eq("<3>")
     end
 
+    it "preserves free variables" do
+      ForwardingService.new.with_free_var("ok").should eq("ok")
+    end
+
     it "forwards predicate method names" do
       ForwardingService.new.question?(1).should be_true
     end
@@ -400,12 +484,52 @@ describe "breaker macro" do
     end
   end
 
+  describe "per-overload distinct annotations" do
+    it "applies each overload's own configuration independently" do
+      service = OverloadedService.new
+
+      expect_raises(ArgumentError, "int boom") { service.perform(-1) }
+      Fusebox.state("overload-int").should eq(Fusebox::State::Open)
+      Fusebox.state("overload-str").should eq(Fusebox::State::Closed)
+
+      expect_raises(ArgumentError, "str boom") { service.perform("") }
+      Fusebox.state("overload-str").should eq(Fusebox::State::Closed)
+
+      expect_raises(ArgumentError, "str boom") { service.perform("") }
+      Fusebox.state("overload-str").should eq(Fusebox::State::Open)
+    end
+  end
+
+  describe "sliding window (within:)" do
+    it "tracks non-consecutive failures within the window" do
+      service = WithinService.new
+
+      expect_raises(ArgumentError) { service.perform(-1) }
+      service.perform(1).should eq(1)
+      Fusebox.state("WithinService#perform").should eq(Fusebox::State::Closed)
+
+      expect_raises(ArgumentError) { service.perform(-1) }
+      Fusebox.state("WithinService#perform").should eq(Fusebox::State::Open)
+    end
+  end
+
   describe "custom circuit keys" do
     it "uses the configured key" do
       service = CustomKeyService.new
       expect_raises(ArgumentError) { service.perform(-1) }
 
       Fusebox.state("custom-key").should eq(Fusebox::State::Open)
+    end
+
+    it "evaluates dynamic key expressions per call" do
+      acme = DynamicKeyService.new("acme")
+      globex = DynamicKeyService.new("globex")
+
+      expect_raises(ArgumentError) { acme.perform(-1) }
+
+      Fusebox.state("tenant-acme").should eq(Fusebox::State::Open)
+      Fusebox.state("tenant-globex").should eq(Fusebox::State::Closed)
+      globex.perform(42).should eq(42)
     end
   end
 

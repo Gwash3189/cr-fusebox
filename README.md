@@ -14,7 +14,7 @@ Add it to your `shard.yml`:
 dependencies:
   cr-fusebox:
     github: Gwash3189/cr-fusebox
-    version: ~> 0.1.0
+    version: ~> 0.2.0
 ```
 
 Then run:
@@ -31,19 +31,22 @@ require "cr-fusebox"
 
 ## Usage
 
+Include `Fusebox` in your class or struct and annotate instance methods with
+`@[Fusebox::Breaker]`:
+
 ```crystal
 class Payments
   include Fusebox
 
-  breaker :charge,
+  @[Fusebox::Breaker(
     failures: 5,
     within: 10.seconds,
     cooldown: 30.seconds,
     fallback: :charge_fallback,
     on_open: :circuit_opened,
     on_half_open: :circuit_half_opened,
-    on_close: :circuit_closed
-
+    on_close: :circuit_closed,
+  )]
   def charge(amount : Int32) : String
     # call the downstream payment service
   end
@@ -66,7 +69,11 @@ class Payments
 end
 ```
 
-The `breaker` declaration may appear before or after the method definition.
+You can also use a bare `@[Fusebox::Breaker]` annotation to apply the default
+configuration (`failures: 5`, `cooldown: 30.seconds`, default key).
+
+> **Note:** `include Fusebox` is required on the enclosing type. Without it,
+> `@[Fusebox::Breaker]` annotations are not processed.
 
 ## Options
 
@@ -151,10 +158,16 @@ Fusebox.state("Payments#charge")
 Use `key:` when a different scope is needed:
 
 ```crystal
-breaker :charge, key: "stripe-api", failures: 5
+@[Fusebox::Breaker(key: "stripe-api", failures: 5)]
+def charge(amount : Int32) : String
+  # ...
+end
 
 # Per-tenant circuits are also possible because key is evaluated per call:
-breaker :charge, key: "tenant-#{@tenant_id}", failures: 5
+@[Fusebox::Breaker(key: "tenant-#{@tenant_id}", failures: 5)]
+def charge(amount : Int32) : String
+  # ...
+end
 ```
 
 ## Inspecting and resetting circuits
@@ -174,9 +187,11 @@ Fusebox.reset_all
 The wrapper preserves the original method signature and forwards calls through
 `previous_def`, including:
 
-- overloaded methods
+- overloaded methods (with independent per-overload `@[Fusebox::Breaker]` options)
 - default and named arguments
-- splat and double-splat arguments
+- splat and double-splat arguments (including typed double splats)
+- generic free variables (`forall T`)
+- explicit return types
 - `yield`-based blocks
 - typed captured blocks
 - private and protected methods
@@ -184,8 +199,9 @@ The wrapper preserves the original method signature and forwards calls through
 
 ## Limitations
 
-- Only instance methods can be wrapped.
-- The wrapped method must be declared on the same type that calls `breaker`.
+- Only instance methods can be wrapped (annotating class methods or `initialize` is rejected at compile time).
+- The enclosing type must `include Fusebox` for `@[Fusebox::Breaker]` annotations to take effect.
+- Duplicate `@[Fusebox::Breaker]` annotations on the same method are rejected at compile time.
 - Abstract methods are rejected at compile time.
 - A captured block parameter must have a type restriction. Use an anonymous
   `&` block or `yield` when the block is not captured.
